@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PoreVetted – Is Your Skincare Acne-Safe?</title>
+    <meta name="description" content="Instantly check if your skincare products contain pore-clogging ingredients. Free ingredient checker for acne-prone skin.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Libre+Baskerville:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <a href="/" class="logo">PoreVetted <span class="beta">BETA</span></a>
+        </div>
+    </header>
+
+    <main>
+        <section class="hero">
+            <div class="container">
+                <h1>Is Your Skincare Acne-Safe?</h1>
+                <p class="subtitle">Paste a product URL or ingredients list to check for pore-clogging ingredients.</p>
+            </div>
+        </section>
+
+        <section class="checker">
+            <div class="container">
+                <div class="card">
+                    <!-- URL Input -->
+                    <div class="input-group">
+                        <label for="url">Product URL</label>
+                        <div class="url-row">
+                            <input type="url" id="url" placeholder="https://www.sephora.com/product/...">
+                            <button id="fetchBtn" class="btn btn-secondary" onclick="fetchUrl()">Fetch</button>
+                        </div>
+                        <p class="helper">Works with Sephora. For other sites, paste ingredients below.</p>
+                    </div>
+
+                    <!-- Ingredients Input -->
+                    <div class="input-group">
+                        <label for="ingredients">Or paste ingredients</label>
+                        <textarea id="ingredients" rows="5" placeholder="Water, Glycerin, Cetearyl Alcohol, Niacinamide..."></textarea>
+                    </div>
+
+                    <button id="checkBtn" class="btn btn-primary" onclick="checkIngredients()">Check Ingredients</button>
+                    
+                    <div id="error" class="error" style="display: none;"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Results Section (hidden until check) -->
+        <section id="results" class="results" style="display: none;">
+            <div class="container">
+                <div id="summary" class="summary"></div>
+                
+                <!-- Email Gate (shown when there are issues) -->
+                <div id="emailGate" class="email-gate" style="display: none;">
+                    <h3>Want acne-safe alternatives?</h3>
+                    <p>Enter your email to unlock our vetted product recommendations.</p>
+                    <div class="email-row">
+                        <input type="email" id="email" placeholder="you@email.com">
+                        <button class="btn btn-primary" onclick="submitEmail()">Unlock</button>
+                    </div>
+                </div>
+                
+                <!-- Recommendations (shown after email) -->
+                <div id="recommendations" class="recommendations" style="display: none;"></div>
+                
+                <!-- Ingredient Lists -->
+                <div id="ingredientDetails" class="ingredient-details"></div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container">
+            <p class="brand">PoreVetted</p>
+            <p class="tagline">Science-backed ingredient analysis for acne-prone skin</p>
+        </div>
+    </footer>
+
+    <script>
+        let lastResults = null;
+
+        async function fetchUrl() {
+            const urlInput = document.getElementById('url');
+            const fetchBtn = document.getElementById('fetchBtn');
+            const errorDiv = document.getElementById('error');
+            const ingredientsArea = document.getElementById('ingredients');
+            
+            const url = urlInput.value.trim();
+            if (!url) {
+                showError('Please enter a URL');
+                return;
+            }
+            
+            fetchBtn.disabled = true;
+            fetchBtn.textContent = '...';
+            errorDiv.style.display = 'none';
+            
+            try {
+                const response = await fetch('/scrape', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    ingredientsArea.value = data.ingredients;
+                    // Auto-check after fetch
+                    checkIngredients();
+                }
+            } catch (e) {
+                showError('Failed to fetch. Please paste ingredients manually.');
+            } finally {
+                fetchBtn.disabled = false;
+                fetchBtn.textContent = 'Fetch';
+            }
+        }
+
+        async function checkIngredients() {
+            const ingredientsArea = document.getElementById('ingredients');
+            const checkBtn = document.getElementById('checkBtn');
+            const errorDiv = document.getElementById('error');
+            const resultsSection = document.getElementById('results');
+            
+            const ingredients = ingredientsArea.value.trim();
+            if (!ingredients) {
+                showError('Please enter some ingredients');
+                return;
+            }
+            
+            checkBtn.disabled = true;
+            checkBtn.textContent = 'Checking...';
+            errorDiv.style.display = 'none';
+            
+            try {
+                const formData = new FormData();
+                formData.append('ingredients', ingredients);
+                
+                const response = await fetch('/check', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    lastResults = data;
+                    displayResults(data);
+                }
+            } catch (e) {
+                showError('Something went wrong. Please try again.');
+            } finally {
+                checkBtn.disabled = false;
+                checkBtn.textContent = 'Check Ingredients';
+            }
+        }
+
+        function displayResults(data) {
+            const resultsSection = document.getElementById('results');
+            const summaryDiv = document.getElementById('summary');
+            const emailGate = document.getElementById('emailGate');
+            const detailsDiv = document.getElementById('ingredientDetails');
+            
+            // Summary
+            let summaryClass = data.status === 'pass' ? 'pass' : (data.status === 'fail' ? 'fail' : 'monitor');
+            summaryDiv.innerHTML = `
+                <div class="summary-card ${summaryClass}">
+                    <p class="verdict">${data.message}</p>
+                    <p class="count">Analyzed ${data.total} ingredients</p>
+                </div>
+            `;
+            
+            // Show email gate if there are issues
+            if (data.status !== 'pass') {
+                emailGate.style.display = 'block';
+            } else {
+                emailGate.style.display = 'none';
+            }
+            
+            // Build ingredient details
+            let html = '';
+            
+            if (data.problematic.length > 0) {
+                html += '<div class="ingredient-group problematic">';
+                html += '<h3>🚫 Problematic</h3>';
+                html += '<ul>';
+                data.problematic.forEach(ing => {
+                    html += `<li><strong>${ing.name}</strong>${ing.note ? ` – ${ing.note}` : ''}</li>`;
+                });
+                html += '</ul></div>';
+            }
+            
+            if (data.monitor.length > 0) {
+                html += '<div class="ingredient-group monitor">';
+                html += '<h3>⚠️ Monitor</h3>';
+                html += '<ul>';
+                data.monitor.forEach(ing => {
+                    html += `<li><strong>${ing.name}</strong>${ing.note ? ` – ${ing.note}` : ''}</li>`;
+                });
+                html += '</ul></div>';
+            }
+            
+            if (data.safe.length > 0) {
+                html += '<div class="ingredient-group safe">';
+                html += '<h3>✓ Safe</h3>';
+                html += `<p class="safe-list">${data.safe.map(i => i.name).join(', ')}</p>`;
+                html += '</div>';
+            }
+            
+            detailsDiv.innerHTML = html;
+            resultsSection.style.display = 'block';
+            resultsSection.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        async function submitEmail() {
+            const emailInput = document.getElementById('email');
+            const emailGate = document.getElementById('emailGate');
+            const recsDiv = document.getElementById('recommendations');
+            
+            const email = emailInput.value.trim();
+            if (!email || !email.includes('@')) {
+                alert('Please enter a valid email');
+                return;
+            }
+            
+            // Get first problematic ingredient for tracking
+            let flagged = 'none';
+            if (lastResults && lastResults.problematic.length > 0) {
+                flagged = lastResults.problematic[0].name;
+            }
+            
+            try {
+                const response = await fetch('/subscribe', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, flagged_ingredient: flagged })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    emailGate.style.display = 'none';
+                    
+                    let html = '<h3>Acne-Safe Alternatives</h3><div class="rec-grid">';
+                    data.recommendations.forEach(rec => {
+                        html += `
+                            <a href="${rec.url}" target="_blank" rel="noopener" class="rec-card">
+                                <span class="rec-category">${rec.category}</span>
+                                <span class="rec-name">${rec.name}</span>
+                                <span class="rec-tagline">${rec.tagline}</span>
+                                <span class="rec-price">${rec.price}</span>
+                            </a>
+                        `;
+                    });
+                    html += '</div>';
+                    
+                    recsDiv.innerHTML = html;
+                    recsDiv.style.display = 'block';
+                }
+            } catch (e) {
+                alert('Something went wrong. Please try again.');
+            }
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('error');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
